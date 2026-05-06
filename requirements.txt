@@ -1,14 +1,6 @@
 streamlit
-chromadb
-paddleocr
-paddlepaddle>=2.6.2
-camelot-py[cv]
-opencv-python-headless
-pypdf2
-sentence-transformers
-ghostscript
-pdf2image
-Pillow
-tabulate
 openai>=1.0.0
 python-dotenv
+pypdf2
+Pillow
+tabulate

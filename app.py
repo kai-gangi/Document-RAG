@@ -7,9 +7,7 @@ import tempfile
 import hashlib
 from pathlib import Path
 from dotenv import load_dotenv
-from document_processor import DocumentProcessor
-from rag_engine import RAGEngine
-from openai import OpenAI
+import importlib
 
 # Load environment variables from .env
 env_path = Path(__file__).parent / ".env"
@@ -31,25 +29,31 @@ st.set_page_config(
 # Initialize components
 @st.cache_resource
 def init_components():
+    # Lazy import DocumentProcessor (may require heavy optional libs)
+    processor = None
+    engine = None
     try:
+        dp_mod = importlib.import_module("document_processor")
+        DocumentProcessor = getattr(dp_mod, "DocumentProcessor")
         processor = DocumentProcessor()
     except Exception as e:
-        st.error(f"Failed to initialize DocumentProcessor: {e}")
-        st.stop()
-    
-    # Use local ChromaDB only
-    try:
-        engine = RAGEngine(use_docker=False)
-        return processor, engine
-    except Exception as e:
-        st.error(f"Failed to initialize RAGEngine: {e}")
-        st.stop()
+        st.warning("Document processing features are unavailable: " + str(e))
 
-try:
-    processor, rag_engine = init_components()
-except Exception as e:
-    st.error(f"Initialization error: {e}")
-    st.stop()
+    # Lazy import RAGEngine (may require chromadb/embeddings)
+    try:
+        re_mod = importlib.import_module("rag_engine")
+        RAGEngine = getattr(re_mod, "RAGEngine")
+        engine = RAGEngine(use_docker=False)
+    except Exception as e:
+        st.warning("RAG/Indexing features are unavailable: " + str(e))
+
+    return processor, engine
+
+processor, rag_engine = init_components()
+
+# If core features missing, show a persistent note but keep the app running
+if processor is None or rag_engine is None:
+    st.info("Some advanced features (OCR, table extraction, or vector indexing) are unavailable on this deployment. Upload/Query will be disabled. See README for full requirements.")
 
 # Load OpenAI API Key from Streamlit secrets first, then environment fallback
 api_key = get_openai_api_key()
@@ -179,8 +183,9 @@ with tab2:
                 
                 with st.spinner("Asking GPT..."):
                     try:
-                        client = OpenAI(api_key=api_key)
-                        response = client.chat.completions.create(
+                        import openai
+                        openai.api_key = api_key
+                        resp = openai.ChatCompletion.create(
                             model=gpt_model,
                             messages=[
                                 {
@@ -195,8 +200,12 @@ with tab2:
                             temperature=0.7,
                             max_tokens=1000
                         )
-                        
-                        answer = response.choices[0].message.content
+
+                        # Different OpenAI client versions return different shapes
+                        if hasattr(resp, "choices"):
+                            answer = resp.choices[0].message.content if hasattr(resp.choices[0], 'message') else resp.choices[0].text
+                        else:
+                            answer = str(resp)
                         st.markdown(answer)
                         
                     except Exception as e:
@@ -225,7 +234,7 @@ with tab2:
 with tab3:
     st.header("Document Analytics")
     
-    stats = rag_engine.get_stats()
+    stats = rag_engine.get_stats() if rag_engine is not None else {"total_chunks": 0}
     
     col1, col2, col3 = st.columns(3)
     
